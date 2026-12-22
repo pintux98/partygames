@@ -2,7 +2,7 @@ import random
 import unittest
 
 from games import GAMES
-from games.doodle.rules import DRAWER_BONUS, GUESS_MAX, GUESS_MIN, PICK_TIME, REVEAL_TIME, Doodle, same
+from games.doodle.rules import DRAWER_BONUS, GUESS_MAX, GUESS_MIN, PICK_TIME, Doodle, same
 from party.common import Context, GameError, Seat, Settings
 from party.deck import Deck
 from test_impostor import png
@@ -26,6 +26,12 @@ def drawing(game, everyone, now=1, pick=0):
 
 def guessers(game):
     return [i for i in range(len(game.pids)) if i != game.drawer]
+
+
+def skip(game, everyone, now):
+    if game.phase == "reveal":
+        game.hurry(now)
+    game.tick(now, everyone)
 
 
 class DoodleTests(unittest.TestCase):
@@ -136,8 +142,8 @@ class DoodleTests(unittest.TestCase):
         while not game.finished:
             if game.phase == "pick":
                 drawers.append(game.drawer)
-            now = game.deadline
-            game.tick(now, everyone)
+            now += 1000
+            skip(game, everyone, now)
         self.assertEqual(sorted(drawers), [0, 1, 2])
         self.assertEqual(len(game.words), 3)
 
@@ -159,10 +165,12 @@ class DoodleTests(unittest.TestCase):
     def test_words_not_repeated(self):
         game, everyone = make(4, laps=2)
         seen = []
+        now = 0
         while not game.finished:
             if game.phase == "pick":
                 seen += game.choices
-            game.tick(game.deadline, everyone)
+            now += 1000
+            skip(game, everyone, now)
         self.assertGreaterEqual(len(seen), 8)
         self.assertEqual(len(set(seen[:8])), 8)
 
@@ -185,11 +193,16 @@ class DoodleTests(unittest.TestCase):
         game.tick(13, everyone)
         self.assertEqual(game.phase, "pick")
 
-    def test_reveal_time(self):
+    def test_reveal_waits_for_next(self):
         game, everyone = make(3)
         drawing(game, everyone)
-        game.tick(game.deadline, everyone)
-        self.assertAlmostEqual(game.deadline - game.started, REVEAL_TIME)
+        now = game.deadline
+        game.tick(now, everyone)
+        game.tick(now + 1000, everyone)
+        self.assertEqual((game.phase, game.host_view(now + 1000)["left"]), ("reveal", None))
+        game.hurry(now + 1000)
+        game.tick(now + 1000, everyone)
+        self.assertEqual((game.phase, game.turn), ("pick", 1))
 
 
 if __name__ == "__main__":

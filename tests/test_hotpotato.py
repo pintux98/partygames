@@ -108,14 +108,18 @@ class HotPotatoTests(unittest.TestCase):
         game, everyone = make(4, rounds=5)
         now = live(game, everyone)
         victim = game.holder
-        game.tick(game.deadline, everyone)
+        now = game.deadline
+        game.tick(now, everyone)
         self.assertEqual(game.phase, "boom")
         self.assertEqual(game.victim, victim)
         self.assertIn(game.dare, ("d1", "d2"))
         self.assertEqual(game.points[game.pids[victim]], 0)
         self.assertTrue(all(game.points[p] == SURVIVE for i, p in enumerate(game.pids) if i != victim))
-        self.fails(409, game.act, game.pids[victim], {"type": "pass"}, game.deadline - 1, everyone)
-        game.tick(game.deadline, everyone)
+        self.fails(409, game.act, game.pids[victim], {"type": "pass"}, now, everyone)
+        game.tick(now + 1000, everyone)
+        self.assertEqual(game.phase, "boom")
+        game.hurry(now + 1000)
+        game.tick(now + 1000, everyone)
         self.assertEqual((game.phase, game.round, game.holder, game.giver), ("ready", 2, victim, None))
 
     def test_late_pass_loses_to_the_fuse(self):

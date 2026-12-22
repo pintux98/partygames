@@ -2,7 +2,7 @@ import random
 import unittest
 
 from games import GAMES
-from games.bravo.rules import Bravo
+from games.bravo.rules import CLAP_POINTS, CLAPS, FINAL_CLAP_POINTS, SWEEP_BONUS, Bravo
 from party.common import Context, GameError, Seat, Settings
 from party.deck import Deck
 from party.room import Room
@@ -89,28 +89,27 @@ class BravoTests(unittest.TestCase):
                 self.assertIsNone(prompt["answers"][prompt["authors"].index("p2")])
 
     def test_claps_and_points_round1(self):
-        game, everyone, now, authors, (voter,) = self.to_vote(3)
-        for side in (0, 0, 1):
+        game, everyone, now, authors, voters = self.to_vote(4)
+        for side, voter in enumerate(voters):
             game.act(voter, {"type": "clap", "side": side}, now, everyone)
         view = game.host_view(now)
         self.assertEqual(view["phase"], "reveal")
-        self.assertEqual(view["points"], [200, 100])
+        self.assertEqual(view["points"], [CLAP_POINTS, CLAP_POINTS])
         self.assertIsNone(view["sweep"])
         self.assertFalse(view["walkover"])
         first, second = game.prompts[0]["authors"]
-        self.assertEqual(game.scores()[first], 200)
-        self.assertEqual(game.scores()[second], 100)
+        self.assertEqual(game.scores()[first], CLAP_POINTS)
+        self.assertEqual(game.scores()[second], CLAP_POINTS)
 
     def test_sweep_bonus_doubled_round2(self):
         game, everyone, now, authors, voters = self.to_vote(5, 2)
         self.assertEqual(len(voters), 3)
-        for voter in voters:
+        for done, voter in enumerate(voters):
+            self.assertEqual((game.phase, game.host_view(now)["voters_done"]), ("vote", done))
             game.act(voter, {"type": "clap", "side": 0}, now, everyone)
-        self.assertEqual(game.host_view(now)["voters_done"], 0)
-        game.hurry(now)
-        game.tick(now + 10, everyone)
-        view = game.host_view(now + 10)
-        self.assertEqual(view["points"], [3 * 100 * 2 + 200 * 2, 0])
+        view = game.host_view(now)
+        self.assertEqual(view["phase"], "reveal")
+        self.assertEqual(view["points"], [3 * CLAP_POINTS * 2 + SWEEP_BONUS * 2, 0])
         self.assertEqual(view["sweep"], 0)
 
     def test_walkover_no_vote(self):
@@ -139,9 +138,9 @@ class BravoTests(unittest.TestCase):
         self.fails(403, game, min(authors), {"type": "clap", "side": 1}, now, everyone)
         self.assertTrue(game.player_view(min(authors), now)["author"])
 
-    def test_fourth_clap_rejected(self):
+    def test_extra_clap_rejected(self):
         game, everyone, now, authors, voters = self.to_vote(4)
-        for _ in range(3):
+        for _ in range(CLAPS):
             game.act(voters[0], {"type": "clap", "side": 1}, now, everyone)
         self.assertEqual(game.player_view(voters[0], now)["claps_left"], 0)
         self.assertEqual(self.fails(409, game, voters[0], {"type": "clap", "side": 1}, now, everyone), "No claps left")
@@ -178,7 +177,7 @@ class BravoTests(unittest.TestCase):
         game.tick(76, everyone)
         self.assertEqual(game.idx, 1)
 
-    def test_final_round_no_self_clap_and_150_points(self):
+    def test_final_round_no_self_clap_and_points(self):
         game, everyone = make(4)
         now = self.skip_until(game, everyone, 0, "final_answer", "final")
         self.assertEqual(game.player_view("p0", now)["prompts"], [{"i": 0, "text": "f1", "answered": False}])
@@ -195,16 +194,16 @@ class BravoTests(unittest.TestCase):
         self.assertIsNone(game.player_view("p3", now)["own"])
         target = game.order[other]
         for pid in ("p0", "p3"):
-            for _ in range(3):
+            for _ in range(CLAPS):
                 game.act(pid, {"type": "clap", "target": other}, now, everyone)
         self.assertEqual(game.phase, "final_vote")
         game.hurry(now)
         game.tick(now + 10, everyone)
         view = game.host_view(now + 10)
         self.assertEqual(view["phase"], "final_reveal")
-        self.assertEqual(view["points"][other], 900)
+        self.assertEqual(view["points"][other], 2 * CLAPS * FINAL_CLAP_POINTS)
         self.assertEqual(view["authors"][other], chr(65 + int(target[1:])))
-        self.assertEqual(game.scores()[target], 900)
+        self.assertEqual(game.scores()[target], 2 * CLAPS * FINAL_CLAP_POINTS)
 
     def test_full_game_finishes(self):
         game, everyone = make(3)
@@ -266,7 +265,7 @@ class BravoTests(unittest.TestCase):
         game.hurry(now)
         game.tick(now + 10, everyone)
         self.assertEqual(game.player_view("p0", now + 10)["claps_left"], 0)
-        self.assertEqual(game.player_view("p1", now + 10)["claps_left"], 3)
+        self.assertEqual(game.player_view("p1", now + 10)["claps_left"], CLAPS)
 
     def test_registry_has_bravo(self):
         self.assertIs(GAMES["bravo"], Bravo)

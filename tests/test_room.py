@@ -20,7 +20,7 @@ class RoomTests(unittest.TestCase):
     def test_options_default_and_change(self):
         room = Room("ABCDEF", 0, REAL, random.Random(1))
         ana = room.join("Ana", 0)
-        self.assertEqual(room.settings.options, {"answer_time": 75, "vote_time": 20})
+        self.assertEqual(room.settings.options, {"answer_time": 75, "vote_time": 20, "rounds": 2})
         room.action(ana.id, {"type": "settings", "option": {"answer_time": 60}}, 0)
         self.assertEqual(room.settings.options["answer_time"], 60)
         opts = room.view_for(ana.id, 0)["options"]
@@ -96,7 +96,7 @@ class RoomTests(unittest.TestCase):
         room, (ana, _, _) = room_with(3)
         room.action(ana.id, START, 0)
         room.action(ana.id, {"type": "end"}, 1)
-        self.assertEqual(room.phase, "results")
+        self.assertEqual(room.phase, "lobby")
         self.assertTrue(room.game.stopped)
         self.assertEqual(room.view_for(room.host, 1)["game"], {"seats": 3})
 
@@ -109,9 +109,9 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(room.view_for(room.host, 2)["game"], {"seats": 3})
         room.action(bob.id, {"type": "finish"}, 3)
         room.tick(3)
-        self.assertEqual(room.phase, "results")
+        self.assertEqual(room.phase, "lobby")
         self.assertEqual(room.last_scores[ana.id], 2)
-        self.assertEqual(room.view_for(bob.id, 3)["scores"][0], {"name": "Ana", "points": 2})
+        self.assertEqual(room.view_for(bob.id, 3)["last"][0], {"name": "Ana", "points": 2})
         self.assertEqual(room.drain_events(), [("started", "dummy", "m1"), ("finished", "dummy", "m1")])
         self.assertEqual(room.drain_events(), [])
 
@@ -134,17 +134,14 @@ class RoomTests(unittest.TestCase):
             room.join("Late%d" % i, 1)
         self.fails(409, room.join, "Extra", 1)
 
-    def test_again_drops_away_and_seats_waiting(self):
+    def test_end_drops_away_and_seats_waiting(self):
         room, (ana, bob, cara) = room_with(3)
         room.action(ana.id, START, 0)
         dan = room.join("Dan", 1)
-        room.action(ana.id, {"type": "end"}, 30)
-        self.assertEqual(room.phase, "results")
         for p in (ana, bob, dan):
             room.seen(p.id, 70)
-        room.action(ana.id, {"type": "again"}, 70)
+        room.action(ana.id, {"type": "end"}, 70)
         self.assertEqual(room.phase, "lobby")
-        self.assertIsNone(room.game)
         self.assertEqual(list(room.players), [ana.id, bob.id, dan.id])
         self.assertFalse(dan.waiting)
         room.action(ana.id, START, 70)
@@ -246,10 +243,11 @@ class RoomTests(unittest.TestCase):
         self.fails(400, room.action, ana.id, {"type": "settings", "lang": "de"}, 0)
         self.fails(400, room.action, ana.id, {"type": "settings", "game": "nope"}, 0)
         self.fails(400, room.action, ana.id, {"type": "settings", "spicy": "yes"}, 0)
-        self.assertEqual(room.view_for(ana.id, 0)["settings"], {"lang": "en", "spicy": False})
+        self.fails(400, room.action, ana.id, {"type": "settings", "extreme": "yes"}, 0)
+        self.assertEqual(room.view_for(ana.id, 0)["settings"], {"lang": "en", "spicy": False, "extreme": False})
         self.fails(403, room.action, bob.id, {"type": "settings", "lang": "ro"}, 0)
         room.action(ana.id, {"type": "settings", "lang": "ro", "spicy": True, "game": "dummy"}, 0)
-        self.assertEqual(room.view_for(ana.id, 0)["settings"], {"lang": "ro", "spicy": True})
+        self.assertEqual(room.view_for(ana.id, 0)["settings"], {"lang": "ro", "spicy": True, "extreme": False})
         room.action(ana.id, START, 0)
         self.fails(409, room.action, ana.id, {"type": "settings", "lang": "en"}, 0)
 

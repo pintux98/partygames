@@ -5,7 +5,7 @@ import struct
 import unittest
 
 from games import GAMES
-from games.impostor.rules import CORRECT_VOTE, DRAW_MAX, GUESS_OPTIONS, MAX_ROUNDS, WIN_CREW, WIN_IMPOSTOR, Impostor
+from games.impostor.rules import CORRECT_VOTE, DRAW_MAX, GUESS_OPTIONS, WIN_CREW, WIN_IMPOSTOR, Impostor
 from party.common import Context, GameError, Seat, Settings
 from party.deck import Deck
 
@@ -39,6 +39,11 @@ def vote_out(game, everyone, target, now=2):
     for i in game.alive():
         pick = target if i != target else next(j for j in game.alive() if j != target)
         game.act(game.pids[i], {"type": "vote", "target": pick}, now, everyone)
+
+
+def press_next(game, everyone, now):
+    game.hurry(now)
+    game.tick(now, everyone)
 
 
 class ImpostorTests(unittest.TestCase):
@@ -123,6 +128,8 @@ class ImpostorTests(unittest.TestCase):
         draw_all(game, everyone)
         vote_out(game, everyone, crew)
         game.tick(100, everyone)
+        self.assertEqual((game.phase, game.host_view(100)["left"]), ("reveal", None))
+        press_next(game, everyone, 100)
         self.assertEqual(game.phase, "draw")
         self.fails(409, game.act, game.pids[crew], {"type": "draw", "png": png()}, 101, everyone)
         draw_all(game, everyone, 101)
@@ -144,13 +151,13 @@ class ImpostorTests(unittest.TestCase):
         imp = seat_of(game, True)[0]
         draw_all(game, everyone)
         vote_out(game, everyone, imp)
-        game.tick(100, everyone)
+        press_next(game, everyone, 100)
         self.assertEqual((game.phase, game.winner), ("over", "crew"))
         crew = seat_of(game, False)
         self.assertEqual(game.scores()[game.pids[crew[0]]], WIN_CREW + CORRECT_VOTE)
         self.assertEqual(game.scores()[game.pids[imp]], 0)
         self.assertIn("over", game.host_view(100))
-        game.tick(200, everyone)
+        press_next(game, everyone, 200)
         self.assertTrue(game.finished)
 
     def test_impostors_win_when_equal(self):
@@ -158,22 +165,26 @@ class ImpostorTests(unittest.TestCase):
         crew = seat_of(game, False)
         draw_all(game, everyone, 1)
         vote_out(game, everyone, crew[0], 2)
-        game.tick(100, everyone)
+        press_next(game, everyone, 100)
         self.assertEqual((game.phase, game.round), ("draw", 2))
         draw_all(game, everyone, 101)
         vote_out(game, everyone, crew[1], 102)
-        game.tick(200, everyone)
+        press_next(game, everyone, 200)
         self.assertEqual((game.phase, game.winner), ("over", "impostors"))
         imp = seat_of(game, True)[0]
         self.assertEqual(game.scores()[game.pids[imp]], WIN_IMPOSTOR)
 
     def test_impostors_win_after_max_rounds(self):
-        game, everyone = make(8)
-        t = 1
-        while game.phase != "over":
-            game.tick(t + 1000, everyone)
-            t += 1000
-        self.assertEqual((game.winner, game.round), ("impostors", MAX_ROUNDS))
+        for rounds in (4, 8):
+            game, everyone = make(8, max_rounds=rounds)
+            t = 0
+            while game.phase != "over":
+                t += 1000
+                self.assertLess(t, 100000)
+                if game.phase == "reveal":
+                    game.hurry(t)
+                game.tick(t, everyone)
+            self.assertEqual((game.winner, game.round), ("impostors", rounds))
 
     def test_knows_mode_last_guess(self):
         for correct in (True, False):
@@ -181,7 +192,7 @@ class ImpostorTests(unittest.TestCase):
             imp = seat_of(game, True)[0]
             draw_all(game, everyone)
             vote_out(game, everyone, imp)
-            game.tick(20, everyone)
+            press_next(game, everyone, 20)
             self.assertEqual(game.phase, "guess")
             options = game.player_view(game.pids[imp], 20)["options"]
             self.assertEqual(len(options), GUESS_OPTIONS)
@@ -206,8 +217,8 @@ class ImpostorTests(unittest.TestCase):
         self.assertEqual(game.host_view(31)["drawings"], [{"seat": 0, "file": name}])
         self.assertIsNone(game.file("p1", "d%s-1-1.png" % game.tag))
         self.assertIsNone(game.file("p1", "x.png"))
-        for t in (100, 200, 300):
-            game.tick(t, everyone)
+        game.tick(100, everyone)
+        press_next(game, everyone, 200)
         self.assertEqual(game.round, 2)
         self.assertIsNone(game.file("p1", name))
 
